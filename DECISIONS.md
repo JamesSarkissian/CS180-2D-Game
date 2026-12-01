@@ -58,3 +58,11 @@ Zombies - Spawn around the outskirts of the map, slowly walk towards the player,
 Wizards - spawn around the outskirts of the map, slwoly walk towards the player but stop around 200 pixels away, and shoot fireballs at the player like a bigger bullet, that if its the plaeyr does 20 damage, 3 second cooldown. they have 40 health, with also a green healthbar above their head
 
 Result: Accepted, created an Enemy base class with shared logic for movement, health bar, and cooldown based attacks. Then added zombie and wizard subclasses overriding attack for their specific attacks. Then created a fireball class for the witches fireballs.
+
+
+### Entry 6
+Prompt: Add a coin counter on the top left of the scree nthat says Coins: (amountof coins), that is updated when the player collects coins
+
+add a coin sprite that drops from the zombie and wizards when they die, use the coin spruite in the sprite sfolder, when you pick it up/touch it, it disappears and gives it to you
+
+Result: Accepted + One prompt "Make the coin 2x bigger", it created a coin class that spawns in when the npcs die.

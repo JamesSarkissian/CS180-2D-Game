@@ -36,10 +36,17 @@ class GamePanel extends JPanel {
     private static final Color BAR_BORDER_COLOR = Color.BLACK;
     private static final Color BAR_TEXT_COLOR = Color.WHITE;
 
+    // Number of coins the player has collected
+    private int coinCount;
+    // Coin counter HUD geometry (top-left corner)
+    private static final int COIN_MARGIN = 20;
+    private static final Color COIN_TEXT_COLOR = Color.WHITE;
+
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
         pendingSprites = new ArrayList<>();
         pressedKeys = new HashSet<>();
+        this.coinCount = 0;
         setFocusable(true);
         setBackground(color);
 
@@ -89,9 +96,10 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * Resolves all projectile collisions each frame:
-     * - Player bullets damage enemies on contact.
+     * Resolves all projectile and pickup collisions each frame:
+     * - Player bullets damage enemies on contact; a slain enemy drops a coin.
      * - Enemy fireballs damage the player on contact.
+     * - Coins overlapping the player are collected, incrementing the counter.
      */
     private void processCollisions() {
         for (Sprite projectile : sprites) {
@@ -108,6 +116,10 @@ class GamePanel extends JPanel {
                     if (overlaps(projectile, target)) {
                         ((Bullet) projectile).kill();
                         target.damage(10);
+                        // A lethal hit drops a coin at the enemy's position
+                        if (!target.isAlive()) {
+                            spawnCoin(target.getX(), target.getY());
+                        }
                         break;
                     }
                 }
@@ -120,7 +132,26 @@ class GamePanel extends JPanel {
                     player.damage(((Fireball) projectile).getDamage());
                 }
             }
+
+            // Coins collected by touching the player
+            if (projectile instanceof Coin && player != null && player.isAlive()) {
+                if (overlaps(projectile, player)) {
+                    ((Coin) projectile).kill();
+                    this.coinCount++;
+                }
+            }
         }
+    }
+
+    /*
+     * Spawns a collectible coin at the given position via the pending buffer, so
+     * it is safely added outside the sprites iteration.
+     *
+     * @param x the coin's x position
+     * @param y the coin's y position
+     */
+    private void spawnCoin(double x, double y) {
+        pendingSprites.add(new Coin(x, y));
     }
 
     // Axis-aligned bounding-box overlap test between two sprites
@@ -170,6 +201,22 @@ class GamePanel extends JPanel {
         }
         // Draw the player's health bar on top of the sprites
         drawHealthBar(g);
+        // Draw the coin counter HUD on top of everything
+        drawCoinCounter(g);
+    }
+
+    /*
+     * Draws the coin counter in the top-left corner of the screen as
+     * "Coins: N", where N is the number of coins collected so far.
+     */
+    private void drawCoinCounter(Graphics g) {
+        g.setColor(COIN_TEXT_COLOR);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 18f));
+        String label = "Coins: " + coinCount;
+        FontMetrics fm = g.getFontMetrics();
+        int textX = COIN_MARGIN;
+        int textY = COIN_MARGIN + fm.getAscent();
+        g.drawString(label, textX, textY);
     }
 
     /*
