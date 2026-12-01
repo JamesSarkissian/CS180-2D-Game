@@ -1,11 +1,17 @@
 import javax.swing.*;
 import java.awt.*;
-import java.util.Random;
 
 /**
  * GameManager class
- * Central controller that starts the game, sets up the window,
- * and initializes the player sprite and enemy spawns.
+ * Central controller that first shows a start screen, then starts the game,
+ * sets up the window, and initializes the player sprite. The start screen
+ * offers "Continue from Save" when a CSV save file is present (and reports the
+ * saved wave, health, and damage) or "Start Game" otherwise. Wave-based enemy
+ * spawning is orchestrated internally by GamePanel. When the player dies,
+ * GamePanel shows a restart button that calls back into showStartScreen() to
+ * start a brand-new session (the current window is disposed first). When the
+ * player chooses Save and Exit between waves, the saved progress is written and
+ * the program terminates.
  *
  * @author Purdue CS
  * @version December 1, 2026
@@ -13,15 +19,75 @@ import java.util.Random;
 
 public class GameManager {
 
-    // Number of each enemy type to spawn at start
-    private static final int INITIAL_ZOMBIES = 3;
-    private static final int INITIAL_WIZARDS = 2;
-
     /**
-     * Starts the game by creating the JFrame, GamePanel,
-     * player sprite, and spawning initial enemies. Must be called on the EDT.
+     * Entry point invoked from Main. Shows the start screen on the EDT.
      */
     public static void run() {
+        showStartScreen();
+    }
+
+    /*
+     * Builds and displays the start screen in its own JFrame. If a save file
+     * exists, the primary button reads "Continue from Save" and an info line
+     * shows the saved wave, health (out of 100), and current damage; otherwise
+     * the button reads "Start Game". Pressing the button disposes this window
+     * and launches a game, optionally restoring the save. Must be called on
+     * the EDT.
+     */
+    private static void showStartScreen() {
+        SwingUtilities.invokeLater(() -> {
+            SaveData data = SaveData.load();
+            boolean hasSave = data != null;
+
+            JFrame frame = new JFrame("Survivor Game");
+            JPanel screen = new JPanel(null);
+            screen.setBackground(Color.decode("#1d2c11"));
+
+            JLabel title = new JLabel("Survivor Game");
+            title.setForeground(Color.WHITE);
+            title.setFont(title.getFont().deriveFont(Font.BOLD, 44f));
+            title.setHorizontalAlignment(SwingConstants.CENTER);
+            title.setBounds(0, 140, 800, 60);
+            screen.add(title);
+
+            if (hasSave) {
+                int damage = GamePanel.damageForUpgrades(data.getUpgrades());
+                JLabel info = new JLabel("Wave " + data.getWave()
+                        + "   |   Health " + data.getHealth() + "/100"
+                        + "   |   Damage " + damage);
+                info.setForeground(Color.WHITE);
+                info.setFont(info.getFont().deriveFont(Font.PLAIN, 20f));
+                info.setHorizontalAlignment(SwingConstants.CENTER);
+                info.setBounds(0, 230, 800, 30);
+                screen.add(info);
+            }
+
+            JButton button = new JButton(hasSave ? "Continue from Save" : "Start Game");
+            button.addActionListener(e -> {
+                frame.dispose();
+                startGame(hasSave ? data : null);
+            });
+            Dimension pref = button.getPreferredSize();
+            button.setBounds((800 - pref.width) / 2, 300, pref.width, pref.height);
+            screen.add(button);
+
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.setSize(800, 600);
+            frame.setLocationRelativeTo(null);
+            frame.add(screen);
+            frame.setVisible(true);
+        });
+    }
+
+    /*
+     * Starts a game session by creating the JFrame, GamePanel, and player
+     * sprite. Must be called on the EDT. The panel handles all wave spawning.
+     * When a non-null save record is supplied, the player's health and the
+     * saved wave/upgrades are restored before play begins.
+     *
+     * @param data the save record to restore, or null to begin a fresh game
+     */
+    private static void startGame(SaveData data) {
         SwingUtilities.invokeLater(() -> {
             // Initialize JFrame
             JFrame frame = new JFrame("Survivor Game");
@@ -36,64 +102,32 @@ public class GameManager {
             panel.addSprite(player);
             panel.setPlayer(player);
 
+            // Restore saved progress (wave, upgrades, health) when continuing
+            if (data != null) {
+                panel.restoreProgress(data);
+                player.setHealth(data.getHealth());
+            }
+
+            // When the player dies and presses Restart, close this window and
+            // return to the start screen.
+            panel.setOnRestart(() -> {
+                frame.dispose();
+                showStartScreen();
+            });
+
+            // When the player saves and exits between waves, close the window
+            // and terminate the program.
+            panel.setOnSaveExit(() -> {
+                frame.dispose();
+                System.exit(0);
+            });
+
             // Set up the frame parameters and make visible
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             frame.setSize(800, 600);
             frame.setLocationRelativeTo(null);
             frame.add(panel);
             frame.setVisible(true);
-
-            // Spawn initial enemies at the outskirts of the map
-            spawnEnemies(panel, frame.getWidth(), frame.getHeight());
         });
     }
-
-    /*
-     * Spawns zombies and wizards at random positions along the edges of the map.
-     * Uses a margin from the edge to ensure enemies are visible on screen.
-     *
-     * @param panel    the game panel to add enemies to
-     * @param width    the panel width
-     * @param height   the panel height
-     */
-    private static void spawnEnemies(GamePanel panel, int width, int height) {
-        Random rand = new Random();
-        int margin = 40; // keep enemies slightly inside the visible area
-
-        // Spawn zombies at random outskirts
-        for (int i = 0; i < INITIAL_ZOMBIES; i++) {
-            int[] pos = randomEdgePosition(rand, width, height, margin);
-            panel.addSprite(new Zombie(pos[0], pos[1], panel));
-        }
-
-        // Spawn wizards at random outskirts
-        for (int i = 0; i < INITIAL_WIZARDS; i++) {
-            int[] pos = randomEdgePosition(rand, width, height, margin);
-            panel.addSprite(new Wizard(pos[0], pos[1], panel));
-        }
-    }
-
-    /*
-     * Picks a random position along one of the four edges of the map.
-     *
-     * @param rand     random number generator
-     * @param width    panel width
-     * @param height   panel height
-     * @param margin   distance from the edge
-     * @return int array of [x, y]
-     */
-    private static int[] randomEdgePosition(Random rand, int width, int height, int margin) {
-        int edge = rand.nextInt(4);
-        switch (edge) {
-            case 0: // top
-                return new int[]{rand.nextInt(width - 2 * margin) + margin, margin};
-            case 1: // bottom
-                return new int[]{rand.nextInt(width - 2 * margin) + margin, height - margin};
-            case 2: // left
-                return new int[]{margin, rand.nextInt(height - 2 * margin) + margin};
-            default: // right
-                return new int[]{width - margin, rand.nextInt(height - 2 * margin) + margin};
-        }
-    }
 }
-

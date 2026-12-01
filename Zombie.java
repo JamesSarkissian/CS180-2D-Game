@@ -31,7 +31,22 @@ class Zombie extends Enemy {
      * @param gamePanel  reference to the game panel for player access
      */
     public Zombie(double x, double y, GamePanel gamePanel) {
-        super(x, y, MAX_HEALTH, SPEED, ATTACK_RANGE, COOLDOWN_MS, gamePanel);
+        this(x, y, gamePanel, 1.0);
+    }
+
+    /*
+     * Zombie constructor with a health multiplier for wave scaling. The base
+     * max health is multiplied by healthMultiplier so each successive wave
+     * spawns tougher zombies.
+     *
+     * @param x               starting x position
+     * @param y               starting y position
+     * @param gamePanel       reference to the game panel for player access
+     * @param healthMultiplier scaling factor applied to base max health
+     */
+    public Zombie(double x, double y, GamePanel gamePanel, double healthMultiplier) {
+        super(x, y, (int) Math.round(MAX_HEALTH * healthMultiplier),
+                SPEED, ATTACK_RANGE, COOLDOWN_MS, gamePanel);
         loadWalkFrames(WALK_DIR, WALK_PREFIX, WALK_FRAME_COUNT);
         loadIdleFrame(IDLE_PATH);
     }

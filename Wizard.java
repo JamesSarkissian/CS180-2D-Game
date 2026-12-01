@@ -32,7 +32,22 @@ class Wizard extends Enemy {
      * @param gamePanel  reference to the game panel for player access and spawning fireballs
      */
     public Wizard(double x, double y, GamePanel gamePanel) {
-        super(x, y, MAX_HEALTH, SPEED, STOP_DISTANCE, COOLDOWN_MS, gamePanel);
+        this(x, y, gamePanel, 1.0);
+    }
+
+    /*
+     * Wizard constructor with a health multiplier for wave scaling. The base
+     * max health is multiplied by healthMultiplier so each successive wave
+     * spawns tougher wizards.
+     *
+     * @param x               starting x position
+     * @param y               starting y position
+     * @param gamePanel       reference to the game panel for player access
+     * @param healthMultiplier scaling factor applied to base max health
+     */
+    public Wizard(double x, double y, GamePanel gamePanel, double healthMultiplier) {
+        super(x, y, (int) Math.round(MAX_HEALTH * healthMultiplier),
+                SPEED, STOP_DISTANCE, COOLDOWN_MS, gamePanel);
         loadWalkFrames(WALK_DIR, WALK_PREFIX, WALK_FRAME_COUNT);
         loadIdleFrame(IDLE_PATH);
     }

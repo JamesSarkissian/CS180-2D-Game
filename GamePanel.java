@@ -78,6 +78,56 @@ class GamePanel extends JPanel {
     // Margin used to keep a spawned lucky block fully on screen
     private static final int LUCKY_BLOCK_MARGIN = 60;
 
+    // ---- Wave progression ----
+    // Wave 1 spawns 5 zombies and 1 wizard; each subsequent wave adds 2 zombies
+    // and 1 wizard. Enemy max health grows 10% per wave (compounding). During a
+    // wave's spawn phase, one enemy appears each second, zombies first, then
+    // wizards. Once every enemy in a wave is slain, a 5-second break runs before
+    // the next wave begins. Player health, coins, and upgrades persist because
+    // they are never reset between waves.
+    private int waveNumber;
+    // Remaining un-spawned enemies for the current wave's spawn phase
+    private int zombiesToSpawn;
+    private int wizardsToSpawn;
+    // Timestamp of the most recent spawn (for the one-per-second cadence)
+    private long lastSpawnTime;
+    // Whether the wave/death system has ended (player died)
+    private boolean gameOver;
+    // Epoch ms at which the between-wave break ends; 0 when not on break
+    private long breakUntil;
+    // The three phases of the wave state machine
+    private static final int PHASE_SPAWNING = 0;
+    private static final int PHASE_FIGHTING = 1;
+    private static final int PHASE_BREAKING = 2;
+    private int wavePhase;
+    private static final int STARTING_ZOMBIES = 5;
+    private static final int STARTING_WIZARDS = 1;
+    private static final int ZOMBIES_PER_WAVE_STEP = 2;
+    private static final int WIZARDS_PER_WAVE_STEP = 1;
+    private static final double HEALTH_SCALE_PER_WAVE = 1.10;
+    private static final long SPAWN_INTERVAL_MS = 1000;
+    private static final long BREAK_DURATION_MS = 5000;
+    // Margin from the map edge used when spawning enemies
+    private static final int ENEMY_SPAWN_MARGIN = 40;
+
+    // Swing components layered on top of the canvas
+    private JLabel waveLabel;
+    private JLabel deathLabel;
+    private JButton restartButton;
+    // Invoked by the restart button to tear down this session and start a new one
+    private Runnable onRestart;
+
+    // Between-waves save/exit menu. When a wave is cleared the game pauses and
+    // layers a "Wave X complete!" overlay with Continue and Save and Exit
+    // buttons over the canvas. While this overlay is open, the wave state
+    // machine is frozen so enemies do not spawn behind the menu.
+    private boolean waveCompleteOverlay;
+    private JLabel waveCompleteLabel;
+    private JButton continueButton;
+    private JButton saveExitButton;
+    // Invoked by the Save and Exit button after writing the CSV save file
+    private Runnable onSaveExit;
+
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
         pendingSprites = new ArrayList<>();
@@ -86,6 +136,20 @@ class GamePanel extends JPanel {
         this.rand = new Random();
         this.activeLuckyBlock = null;
         this.nextLuckyBlockTime = System.currentTimeMillis() + randomLuckyBlockDelay();
+        // Wave state: begin at wave 1 immediately spawning
+        this.waveNumber = 1;
+        this.zombiesToSpawn = zombiesForWave(this.waveNumber);
+        this.wizardsToSpawn = wizardsForWave(this.waveNumber);
+        this.lastSpawnTime = 0;
+        this.gameOver = false;
+        this.breakUntil = 0;
+        this.wavePhase = PHASE_SPAWNING;
+        setLayout(null);
+        this.waveLabel = new JLabel("Wave " + this.waveNumber);
+        this.waveLabel.setForeground(Color.WHITE);
+        this.waveLabel.setFont(this.waveLabel.getFont().deriveFont(Font.BOLD, 22f));
+        this.waveLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        add(this.waveLabel);
         // Upgrade economy + workbench sprite (self-anchors above map center)
         this.upgradeCount = 0;
         this.upgradeCost = INITIAL_UPGRADE_COST;
@@ -114,6 +178,9 @@ class GamePanel extends JPanel {
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
+                if (gameOver) {
+                    return;
+                }
                 // Fire from the center of the player so the bullet starts at the sprite
                 double originX = player != null ? player.getX() + player.getHitWidth() / 2.0 : getWidth() / 2.0;
                 double originY = player != null ? player.getY() + player.getHitHeight() / 2.0 : getHeight() / 2.0;
@@ -147,6 +214,8 @@ class GamePanel extends JPanel {
                     it.remove();
                 }
             }
+            // Advance the wave state machine (spawning, breaks, death)
+            processWave();
             repaint();
         }).start();
     }
@@ -219,6 +288,9 @@ class GamePanel extends JPanel {
      * spawn delay is scheduled.
      */
     private void processLuckyBlock() {
+        if (gameOver) {
+            return;
+        }
         long now = System.currentTimeMillis();
 
         // No block on screen: spawn one when its timer is up
@@ -262,6 +334,9 @@ class GamePanel extends JPanel {
      * one upgrade per press.
      */
     private void processWorkbench() {
+        if (gameOver) {
+            return;
+        }
         long now = System.currentTimeMillis();
         boolean keyDown = pressedKeys.contains(UPGRADE_KEY);
         boolean justPressed = keyDown && !upgradeKeyWasDown;
@@ -328,6 +403,360 @@ class GamePanel extends JPanel {
         this.pendingSprites.add(s);
     }
 
+    /*
+     * Returns the number of zombies that should spawn during the given wave.
+     * Wave 1 has STARTING_ZOMBIES and each subsequent wave adds
+     * ZOMBIES_PER_WAVE_STEP.
+     */
+    private int zombiesForWave(int wave) {
+        return STARTING_ZOMBIES + (wave - 1) * ZOMBIES_PER_WAVE_STEP;
+    }
+
+    /*
+     * Returns the number of wizards that should spawn during the given wave.
+     * Wave 1 has STARTING_WIZARDS and each subsequent wave adds
+     * WIZARDS_PER_WAVE_STEP.
+     */
+    private int wizardsForWave(int wave) {
+        return STARTING_WIZARDS + (wave - 1) * WIZARDS_PER_WAVE_STEP;
+    }
+
+    /*
+     * Returns the cumulative max-health multiplier for a wave. Wave 1 uses 1.0;
+     * each later wave multiplies by HEALTH_SCALE_PER_WAVE, e.g. wave 3 = 1.10^2.
+     */
+    private double healthMultiplierForWave(int wave) {
+        return Math.pow(HEALTH_SCALE_PER_WAVE, wave - 1);
+    }
+
+    /*
+     * Picks a random position along one of the four edges of the map, inset by
+     * ENEMY_SPAWN_MARGIN so the spawned enemy is fully on screen.
+     */
+    private int[] randomEdgePosition() {
+        int edge = rand.nextInt(4);
+        int w = getWidth();
+        int h = getHeight();
+        switch (edge) {
+            case 0: // top
+                return new int[]{rand.nextInt(Math.max(1, w - 2 * ENEMY_SPAWN_MARGIN)) + ENEMY_SPAWN_MARGIN,
+                        ENEMY_SPAWN_MARGIN};
+            case 1: // bottom
+                return new int[]{rand.nextInt(Math.max(1, w - 2 * ENEMY_SPAWN_MARGIN)) + ENEMY_SPAWN_MARGIN,
+                        h - ENEMY_SPAWN_MARGIN};
+            case 2: // left
+                return new int[]{ENEMY_SPAWN_MARGIN,
+                        rand.nextInt(Math.max(1, h - 2 * ENEMY_SPAWN_MARGIN)) + ENEMY_SPAWN_MARGIN};
+            default: // right
+                return new int[]{w - ENEMY_SPAWN_MARGIN,
+                        rand.nextInt(Math.max(1, h - 2 * ENEMY_SPAWN_MARGIN)) + ENEMY_SPAWN_MARGIN};
+        }
+    }
+
+    /*
+     * Drives the wave state machine each frame. It also serves as the player
+     * death detector: when the player dies the game ends (UI shows "YOU DIED"
+     * and a restart button). During a wave it spawns enemies once per second
+     * (zombies first, then wizards) at random edge positions, transitions to a
+     * break once all enemies are slain, and starts the next wave after the
+     * break expires.
+     */
+    private void processWave() {
+        if (gameOver) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        // Player death ends the session
+        if (player == null || !player.isAlive()) {
+            handlePlayerDeath();
+            return;
+        }
+        // Freeze wave progression while the between-waves menu is open
+        if (waveCompleteOverlay) {
+            return;
+        }
+
+        switch (wavePhase) {
+            case PHASE_SPAWNING:
+                if (now - lastSpawnTime < SPAWN_INTERVAL_MS) {
+                    return;
+                }
+                lastSpawnTime = now;
+                // Zombies first, then wizards
+                if (zombiesToSpawn > 0) {
+                    int[] pos = randomEdgePosition();
+                    pendingSprites.add(new Zombie(pos[0], pos[1], this,
+                            healthMultiplierForWave(waveNumber)));
+                    zombiesToSpawn--;
+                } else if (wizardsToSpawn > 0) {
+                    int[] pos = randomEdgePosition();
+                    pendingSprites.add(new Wizard(pos[0], pos[1], this,
+                            healthMultiplierForWave(waveNumber)));
+                    wizardsToSpawn--;
+                } else {
+                    // All enemies have spawned; watch for the wave clear
+                    wavePhase = PHASE_FIGHTING;
+                }
+                return;
+
+            case PHASE_FIGHTING:
+                boolean anyEnemyAlive = false;
+                for (Sprite s : sprites) {
+                    if (s.isEnemy() && s.isAlive()) {
+                        anyEnemyAlive = true;
+                        break;
+                    }
+                }
+                if (!anyEnemyAlive) {
+                    // The last enemy fell: pause and offer Continue / Save and Exit
+                    showWaveCompleteOverlay();
+                }
+                return;
+
+            case PHASE_BREAKING:
+                if (now >= breakUntil) {
+                    zombiesToSpawn = zombiesForWave(waveNumber);
+                    wizardsToSpawn = wizardsForWave(waveNumber);
+                    lastSpawnTime = now; // first enemy appears one second after break
+                    wavePhase = PHASE_SPAWNING;
+                    waveLabel.setText("Wave " + waveNumber);
+                }
+                return;
+
+            default:
+        }
+    }
+
+    /*
+     * Ends the current session when the player dies: stops the wave/death
+     * processing, removes every game element from the panel (sprites, pending
+     * sprites, lucky block), and shows "YOU DIED" with a restart button beneath
+     * it. The restart button calls onRestart, which should dispose this frame
+     * and launch a new GameManager session.
+     */
+    private void handlePlayerDeath() {
+        this.gameOver = true;
+        this.sprites.clear();
+        this.pendingSprites.clear();
+        this.activeLuckyBlock = null;
+        this.workbench = null;
+        this.waveLabel.setVisible(false);
+        // Death resets saved progress so the run cannot be continued past death
+        SaveData.delete();
+
+        this.deathLabel = new JLabel("YOU DIED");
+        this.deathLabel.setForeground(Color.RED);
+        this.deathLabel.setFont(this.deathLabel.getFont().deriveFont(Font.BOLD, 48f));
+        this.deathLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        add(this.deathLabel);
+
+        this.restartButton = new JButton("Restart");
+        this.restartButton.addActionListener(e -> {
+            if (onRestart != null) {
+                onRestart.run();
+            }
+        });
+        add(this.restartButton);
+
+        layoutDeathOverlay();
+        revalidate();
+        repaint();
+    }
+
+    /*
+     * Positions "YOU DIED" centered on the canvas with the restart button just
+     * below it. Called on death and from setBounds so the overlay stays centered
+     * if the window is resized.
+     */
+    private void layoutDeathOverlay() {
+        int w = getWidth();
+        int h = getHeight();
+        if (deathLabel != null) {
+            deathLabel.setBounds(0, h / 2 - 70, w, 60);
+        }
+        if (restartButton != null) {
+            Dimension pref = restartButton.getPreferredSize();
+            restartButton.setBounds((w - pref.width) / 2, h / 2 + 20,
+                    pref.width, pref.height);
+        }
+    }
+
+    // Keeps the manually-positioned overlay components (wave counter, death
+    // overlay, between-waves menu) correctly laid out whenever the panel is
+    // resized or first given its bounds.
+    @Override
+    public void setBounds(int x, int y, int width, int height) {
+        super.setBounds(x, y, width, height);
+        layoutWaveLabel();
+        layoutDeathOverlay();
+        layoutWaveCompleteOverlay();
+    }
+
+    /*
+     * Shows the between-waves menu: pauses the wave machine and layers a
+     * "Wave X complete!" label with Continue and Save and Exit buttons over the
+     * canvas. Idempotent so repeated calls while the menu is open are ignored.
+     */
+    private void showWaveCompleteOverlay() {
+        if (waveCompleteOverlay) {
+            return;
+        }
+        this.waveCompleteOverlay = true;
+
+        this.waveCompleteLabel = new JLabel("Wave " + waveNumber + " complete!");
+        this.waveCompleteLabel.setForeground(Color.WHITE);
+        this.waveCompleteLabel.setFont(this.waveCompleteLabel.getFont().deriveFont(Font.BOLD, 40f));
+        this.waveCompleteLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        add(this.waveCompleteLabel);
+
+        this.continueButton = new JButton("Continue");
+        // Non-focusable so clicking the button cannot steal keyboard focus from
+        // the panel; otherwise a movement key held while clicking would never
+        // deliver its keyReleased to the panel and movement would stay "locked"
+        this.continueButton.setFocusable(false);
+        this.continueButton.addActionListener(e -> nextWave());
+        add(this.continueButton);
+
+        this.saveExitButton = new JButton("Save and Exit");
+        this.saveExitButton.setFocusable(false);
+        this.saveExitButton.addActionListener(e -> saveAndExit());
+        add(this.saveExitButton);
+
+        this.waveLabel.setVisible(false);
+        layoutWaveCompleteOverlay();
+        revalidate();
+        repaint();
+    }
+
+    /*
+     * Hides the between-waves menu and advances to the next wave's spawn phase.
+     */
+    private void nextWave() {
+        removeWaveCompleteOverlay();
+        // Re-assert keyboard focus on the panel and drop any stale key state so
+        // movement resumes normally even if focus was lost while on the menu.
+        this.pressedKeys.clear();
+        requestFocusInWindow();
+        this.waveNumber++;
+        this.zombiesToSpawn = zombiesForWave(this.waveNumber);
+        this.wizardsToSpawn = wizardsForWave(this.waveNumber);
+        this.lastSpawnTime = System.currentTimeMillis();
+        this.wavePhase = PHASE_SPAWNING;
+        this.waveLabel.setText("Wave " + this.waveNumber);
+        this.waveLabel.setVisible(true);
+        revalidate();
+        repaint();
+    }
+
+    /*
+     * Persists the current wave, upgrade count, and player health to the CSV
+     * save file, then notifies the GameManager (via onSaveExit) to close the
+     * program.
+     */
+    private void saveAndExit() {
+        int health = (player != null) ? player.getHealth() : 0;
+        SaveData.save(this.waveNumber, this.upgradeCount, health, this.coinCount);
+        if (onSaveExit != null) {
+            onSaveExit.run();
+        }
+    }
+
+    // Removes the between-waves menu components from the panel.
+    private void removeWaveCompleteOverlay() {
+        this.waveCompleteOverlay = false;
+        if (waveCompleteLabel != null) {
+            remove(waveCompleteLabel);
+            waveCompleteLabel = null;
+        }
+        if (continueButton != null) {
+            remove(continueButton);
+            continueButton = null;
+        }
+        if (saveExitButton != null) {
+            remove(saveExitButton);
+            saveExitButton = null;
+        }
+    }
+
+    // Centers the between-waves label with its two buttons just below it.
+    private void layoutWaveCompleteOverlay() {
+        if (!waveCompleteOverlay) {
+            return;
+        }
+        int w = getWidth();
+        int h = getHeight();
+        if (waveCompleteLabel != null) {
+            waveCompleteLabel.setBounds(0, h / 2 - 90, w, 60);
+        }
+        if (continueButton != null) {
+            Dimension pref = continueButton.getPreferredSize();
+            continueButton.setBounds((w / 2) - pref.width - 10, h / 2 + 10,
+                    pref.width, pref.height);
+        }
+        if (saveExitButton != null) {
+            Dimension pref = saveExitButton.getPreferredSize();
+            saveExitButton.setBounds((w / 2) + 10, h / 2 + 10,
+                    pref.width, pref.height);
+        }
+    }
+
+    /*
+     * Restores a previously saved game onto a freshly constructed panel: applies
+     * the saved wave number and upgrade count, recomputes the damage bonus and
+     * next upgrade cost, and re-seeds the current wave's spawn queue. Player
+     * health is applied separately by the caller on the player sprite.
+     *
+     * @param data the save record to restore (no-op when null)
+     */
+    public void restoreProgress(SaveData data) {
+        if (data == null) {
+            return;
+        }
+        this.waveNumber = data.getWave();
+        this.upgradeCount = data.getUpgrades();
+        this.damageBonus = this.upgradeCount * DAMAGE_PER_UPGRADE;
+        this.upgradeCost = INITIAL_UPGRADE_COST + this.upgradeCount * UPGRADE_COST_STEP;
+        this.coinCount = data.getCoins();
+        this.zombiesToSpawn = zombiesForWave(this.waveNumber);
+        this.wizardsToSpawn = wizardsForWave(this.waveNumber);
+        this.wavePhase = PHASE_SPAWNING;
+        this.lastSpawnTime = System.currentTimeMillis();
+        if (this.waveLabel != null) {
+            this.waveLabel.setText("Wave " + this.waveNumber);
+        }
+    }
+
+    /*
+     * Returns the per-bullet damage the player deals for a given number of
+     * purchased upgrades, matching the in-game formula. Exposed so the start
+     * screen can show the saved damage value without duplicating the constants.
+     *
+     * @param upgrades the number of damage upgrades purchased
+     * @return the total damage per bullet
+     */
+    public static int damageForUpgrades(int upgrades) {
+        return BASE_BULLET_DAMAGE + upgrades * DAMAGE_PER_UPGRADE;
+    }
+
+    // Positions the wave counter horizontally at the top-center of the canvas.
+    private void layoutWaveLabel() {
+        if (waveLabel == null) {
+            return;
+        }
+        int h = 30;
+        waveLabel.setBounds(0, 10, getWidth(), h);
+    }
+
+    // Wires the callback invoked when the restart button is pressed.
+    public void setOnRestart(Runnable r) {
+        this.onRestart = r;
+    }
+
+    // Wires the callback invoked when the Save and Exit button is pressed.
+    public void setOnSaveExit(Runnable r) {
+        this.onSaveExit = r;
+    }
+
     // Method that loops through all sprites and draws them every time repaint is called by the timer
     protected void paintComponent(Graphics g) {
         // This super call is required!
@@ -335,6 +764,10 @@ class GamePanel extends JPanel {
         // Loop through sprites and call draw on each
         for (Sprite s : sprites) {
             s.draw((Graphics2D) g, s.getX(), s.getY(), getWidth(), getHeight());
+        }
+        // Skip the in-game HUD once the session has ended (cleared board).
+        if (gameOver) {
+            return;
         }
         // Draw the player's health bar on top of the sprites
         drawHealthBar(g);

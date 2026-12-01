@@ -198,6 +198,33 @@ class PixelSprite implements Sprite {
         }
     }
 
+    /*
+     * Sets the sprite's current health directly (used when restoring a saved
+     * game). The value is clamped to the range [0, MAX_HEALTH] so a corrupted or
+     * out-of-range save cannot produce an impossible health value.
+     *
+     * @param amount the health value to apply
+     */
+    public void setHealth(int amount) {
+        if (amount < 0) {
+            this.health = 0;
+        } else if (amount > MAX_HEALTH) {
+            this.health = MAX_HEALTH;
+        } else {
+            this.health = amount;
+        }
+    }
+
+    /*
+     * The player is alive as long as their health is greater than zero. This
+     * drives the GamePanel's wave/death logic so the session ends when the
+     * player is slain.
+     */
+    @Override
+    public boolean isAlive() {
+        return this.health > 0;
+    }
+
     // Collision hit box uses the rendered (scaled) image size
     @Override
     public int getHitWidth() {

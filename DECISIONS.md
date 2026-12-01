@@ -46,11 +46,11 @@ Result: Accepted, Created a new Bullet class and mouse listener that creates a B
 
 Rejected: The model went on to try and update decisions.md to add an entry, I rejected that and filled it in myself.
 
-### Entry 4
+### Entry 4 - Health bar
 Prompt: Give the player a 100 health bar at the bottom left corner of the screen, it will not replenish for now, but in the future we will add it. Just a simple green bar at the bottom left corner, above the bar, have it say "currenthealth/100" add a function to damage the player as well which updates the health.
 Result: Accepted, created the health bar hud using J elements, added a takeDamage function that also damages the player and lowerrs their health bar.
 
-### Entry 5
+### Entry 5 - Enemies
 Prompt: Create an enemy class, there will be two enemies, so draft it as best as you believe.
 
 Zombies - Spawn around the outskirts of the map, slowly walk towards the player, when within 50 pixels, have them attack the player, dealing 10 damage. with a 1 second cooldown. they have 50 health, with a green health bar above their head
@@ -60,9 +60,26 @@ Wizards - spawn around the outskirts of the map, slwoly walk towards the player 
 Result: Accepted, created an Enemy base class with shared logic for movement, health bar, and cooldown based attacks. Then added zombie and wizard subclasses overriding attack for their specific attacks. Then created a fireball class for the witches fireballs.
 
 
-### Entry 6
+### Entry 6 - Coins
 Prompt: Add a coin counter on the top left of the scree nthat says Coins: (amountof coins), that is updated when the player collects coins
 
 add a coin sprite that drops from the zombie and wizards when they die, use the coin spruite in the sprite sfolder, when you pick it up/touch it, it disappears and gives it to you
 
 Result: Accepted + One prompt "Make the coin 2x bigger", it created a coin class that spawns in when the npcs die.
+
+### Entry 7 - Wave progression (Unlimited)
+Prompt: We are going to do wave progression now
+start at wave 1 with 5 zomnbies and 1 wizard, each wave adds 2 zombies and 1 wizard.
+each wave zombie and wizard health increases by 10%
+provide a 5 second break between waves
+spawning will occur each second, spawn zombies first the nwizards
+preserve health, coins, and uogrades between waves
+add a wave coutner on the top middle of the screen in a swing element
+
+if the player dies, end the session, delete all the elements, say "YOU DIED" and then have a restart button below it which restarts the game
+
+Result: Accepted, the game now runs indefinitely, ending when the player dies to the zombies. Upon death, a You Died screen pops up and you can restart the game.
+
+### Entry 8 Saving and Loading data
+Prompt: I want to add a saving and loading data feature. After you kill the last zombie in wave, a screen will popup saying Wave x complete! and below it will be two buttons, Continue, or save and exit. Save and exit will save your current wave, upgrades, and health to a simple CSV file. and exit the program. Upon launching the program, beofre running the game, there will be a start screen, that if you have CSV data it will say Contineu from save, if no save, it will say Start game. it will also say what wave you are on, what your health is out of 100, and how much damage you do. if you have a save. simple printwriter/bufferedwriter to add lines and read from the file
+Result: Accepted, game data now saves and loads in. However, I had to do follow up prompts to save coins as well as delete saves when the player dies.
