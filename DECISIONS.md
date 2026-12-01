@@ -24,3 +24,26 @@ Sprites:
 Wizard: https://thereaper1734.itch.io/free-pixel-art-animated-wizards-pack
 Player: https://lpc.opengameart.org/content/animated-top-down-survivor-player
 Zombies: https://opengameart.org/content/animated-top-down-zombie
+
+
+Entries
+
+### Entry 1 - Add Game Manager
+Prompt: Create a file called GameManager that has a function called run, where it starts the game and creates the player sprite
+Result: Accepted, created a new class called GameManager that creates a game panel and the character sprite. Main now calls GameManager.run() to start the rounds, this is for the restartign and victory screen, where it can now modularly start a new game.
+Went wrong: nothing
+
+### Entry 2 - Add WASD Movement
+Prompt: add key listeners for wasd so that the player can move the character around freely,
+when they hit D, it should face the sprite right
+when they hit A, it should face the sprite left, essentialy flipping it
+Result: Accepted, added movement logic to PixelSprite and keylisteners to gamepanel to listen for movement.
+Went wrong: Character is oddly twitching up and down, notified it of the errror and proceeded to add north and south facing directions as well.
+
+### Entry 3 - Add mouse shooting
+Prompt: I want to add a shooting mechanic. Add a mosuelistener, that when clicked, shoots a small yellow bullet (just a small yellow square) towards where you click on the mouse, the bullet will travel for 75px or until it hits an enemy or is off the screen.
+Result: Accepted, Created a new Bullet class and mouse listener that creates a Bullet class and fires in the direction of the mouse until reaching 75px or hits an enemy
+
+Rejected: The model went on to try and update decisions.md to add an entry, I rejected that and filled it in myself.
+
+### Entry 4

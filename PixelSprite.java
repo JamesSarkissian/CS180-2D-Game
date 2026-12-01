@@ -1,12 +1,14 @@
 import javax.imageio.ImageIO;
 import java.awt.*;
+import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.Set;
 
 /**
  * PixelSprite class
- * An example sprite class that reads from a PNG file and has a default animation
+ * An example sprite class that reads from a PNG file and can be moved with WASD.
  *
  * @author Purdue CS
  * @version April 10, 2026
@@ -14,13 +16,18 @@ import java.io.IOException;
 
 class PixelSprite implements Sprite {
 
-    // Basic tracker for animation loop
-    private int animationStep = 0;
+    // The four directions the sprite can be facing for rendering
+    private enum Facing { RIGHT, LEFT, UP, DOWN }
+
     // x y coordinate
     private double x;
     private double y;
-    // Value to scale by
-    private int scale = 0;
+    // Movement speed in pixels per frame for WASD input
+    private static final int SPEED = 3;
+    // Rendered size as a fraction of the source image (1/3 as big)
+    private static final double SCALE = 1.0 / 3.5;
+    // The direction the sprite is currently facing
+    private Facing facing = Facing.RIGHT;
     // Image to be rendered
     private BufferedImage image;
 
@@ -39,35 +46,136 @@ class PixelSprite implements Sprite {
     }
 
     /*
-     * Overrides interface draw method
-     * Updates x and y, calculates scale, and performs animation
-     * You can set up scale such that all images are the same size if desired
-     * You can also use multiple images to create animation loops!
-     * You should try out multiple approaches
+     * Per-frame update driven by the GamePanel's pressed-key set.
+     * Moves the sprite with WASD, clamps it inside the panel bounds, and updates
+     * the facing direction:
+     *   - D -> face right, A -> face left (horizontal movement takes priority)
+     *   - W only -> face up, S only -> face down
+     */
+    @Override
+    public void update(Set<Integer> keys, int frameW, int frameH) {
+        // Guard against a missing image so we don't crash before bounds are known
+        if (image == null) {
+            return;
+        }
+
+        int imgW = scaledWidth();
+        int imgH = scaledHeight();
+
+        boolean up = keys.contains(KeyEvent.VK_W);
+        boolean down = keys.contains(KeyEvent.VK_S);
+        boolean left = keys.contains(KeyEvent.VK_A);
+        boolean right = keys.contains(KeyEvent.VK_D);
+
+        // Vertical movement (W up, S down)
+        if (up) {
+            this.y -= SPEED;
+        }
+        if (down) {
+            this.y += SPEED;
+        }
+
+        // Horizontal movement (A left, D right)
+        if (left) {
+            this.x -= SPEED;
+        }
+        if (right) {
+            this.x += SPEED;
+        }
+
+        // Determine facing: horizontal movement wins, otherwise pure W/S faces up/down.
+        // The last chosen facing persists while idle.
+        if (right) {
+            this.facing = Facing.RIGHT;
+        } else if (left) {
+            this.facing = Facing.LEFT;
+        } else if (up) {
+            this.facing = Facing.UP;
+        } else if (down) {
+            this.facing = Facing.DOWN;
+        }
+
+        // Clamp so the sprite stays fully inside the panel
+        if (this.x < 0) {
+            this.x = 0;
+        } else if (this.x > frameW - imgW) {
+            this.x = frameW - imgW;
+        }
+        if (this.y < 0) {
+            this.y = 0;
+        } else if (this.y > frameH - imgH) {
+            this.y = frameH - imgH;
+        }
+    }
+
+    /*
+     * Draws the sprite at its current position, rotated or mirrored to match the
+     * facing direction. The base image is assumed to face right, so left is a
+     * horizontal mirror, up/down are 90-degree rotations.
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
-        //update x and y
+        // update x and y
         this.x = xx;
         this.y = yy;
 
-        // Calculate scale factor -> constant can be any value that works for your design
-        this.scale = frameW / 300;
-
-        // Resets animation loop -> you could also have it switch directions! Try out ideas and see what works.
-        if (this.animationStep > (3 * this.scale)) {
-            this.animationStep = 0;
+        // Skip rendering if the image failed to load
+        if (image == null) {
+            return;
         }
 
-        // Convert to int for draw image and apply animation on the y axis
+        int imgW = scaledWidth();
+        int imgH = scaledHeight();
         int px = (int) x;
-        int py = (int) y - animationStep * scale;
+        int py = (int) y;
 
-        // Draw the image at the x/y location. The image size is defined by width and height
-        g.drawImage(image, px, py, this.image.getWidth(), this.image.getHeight(), null);
+        // Work on a copy of the graphics context so transforms don't leak out
+        Graphics2D g2 = (Graphics2D) g.create();
 
-        // Increment the animation loop
-        this.animationStep += Math.max(1 * this.scale / 2, 1);
+        // Rotate/mirror about the sprite's center for stable positioning
+        g2.translate(px + imgW / 2.0, py + imgH / 2.0);
+        switch (this.facing) {
+            case LEFT:
+                // Mirror horizontally
+                g2.scale(-1, 1);
+                break;
+            case UP:
+                // Right-facing image rotated so its front points up
+                g2.rotate(-Math.PI / 2);
+                break;
+            case DOWN:
+                // Right-facing image rotated so its front points down
+                g2.rotate(Math.PI / 2);
+                break;
+            default:
+                // RIGHT: draw as-is
+                break;
+        }
+
+        // Draw centered on the (now transformed) origin
+        g2.drawImage(image, -imgW / 2, -imgH / 2, imgW, imgH, null);
+        g2.dispose();
+    }
+
+    // Rendered width of the sprite, scaled by SCALE
+    private int scaledWidth() {
+        return Math.max(1, (int) Math.round(image.getWidth() * SCALE));
+    }
+
+    // Rendered height of the sprite, scaled by SCALE
+    private int scaledHeight() {
+        return Math.max(1, (int) Math.round(image.getHeight() * SCALE));
+    }
+
+    // Collision hit box uses the rendered (scaled) image size
+    @Override
+    public int getHitWidth() {
+        return image == null ? 0 : scaledWidth();
+    }
+
+    @Override
+    public int getHitHeight() {
+        return image == null ? 0 : scaledHeight();
     }
 
     // Method to get x value for draw
@@ -82,4 +190,3 @@ class PixelSprite implements Sprite {
         return this.y;
     }
 }
-

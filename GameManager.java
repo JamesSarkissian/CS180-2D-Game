@@ -27,8 +27,9 @@ public class GameManager {
             // Create the player sprite at starting position
             PixelSprite player = new PixelSprite("Sprites/PlayerIdle/player_idle_01.png", 400, 300);
 
-            // Add the player sprite to the game panel
+            // Add the player sprite to the game panel and mark it as the player
             panel.addSprite(player);
+            panel.setPlayer(player);
 
             // Set up the frame parameters and make visible
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
