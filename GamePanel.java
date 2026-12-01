@@ -7,6 +7,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Random;
 import java.util.Set;
 
 /**
@@ -42,11 +43,25 @@ class GamePanel extends JPanel {
     private static final int COIN_MARGIN = 20;
     private static final Color COIN_TEXT_COLOR = Color.WHITE;
 
+    // Lucky block spawn scheduling: only one active at a time, reappearing every
+    // 10-30 seconds. nextLuckyBlockTime is the System.currentTimeMillis() epoch at
+    // which the next block may appear.
+    private final Random rand;
+    private LuckyBlock activeLuckyBlock;
+    private long nextLuckyBlockTime;
+    private static final int LUCKY_BLOCK_MIN_DELAY_MS = 10000;
+    private static final int LUCKY_BLOCK_MAX_DELAY_MS = 30000;
+    // Margin used to keep a spawned lucky block fully on screen
+    private static final int LUCKY_BLOCK_MARGIN = 60;
+
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
         pendingSprites = new ArrayList<>();
         pressedKeys = new HashSet<>();
         this.coinCount = 0;
+        this.rand = new Random();
+        this.activeLuckyBlock = null;
+        this.nextLuckyBlockTime = System.currentTimeMillis() + randomLuckyBlockDelay();
         setFocusable(true);
         setBackground(color);
 
@@ -83,11 +98,18 @@ class GamePanel extends JPanel {
             // Flush any sprites added during the update phase (e.g. wizard fireballs)
             sprites.addAll(pendingSprites);
             pendingSprites.clear();
+            // Schedule/collect the once-at-a-time lucky block power-up
+            processLuckyBlock();
             // Resolve bullet/enemy collisions and prune dead sprites
             processCollisions();
             Iterator<Sprite> it = sprites.iterator();
             while (it.hasNext()) {
-                if (!it.next().isAlive()) {
+                Sprite dead = it.next();
+                if (!dead.isAlive()) {
+                    // Clear the tracked lucky block reference once its sprite dies
+                    if (dead == activeLuckyBlock) {
+                        activeLuckyBlock = null;
+                    }
                     it.remove();
                 }
             }
@@ -152,6 +174,48 @@ class GamePanel extends JPanel {
      */
     private void spawnCoin(double x, double y) {
         pendingSprites.add(new Coin(x, y));
+    }
+
+    /*
+     * Handles the once-at-a-time lucky block power-up. When no block is active and
+     * its spawn timer has elapsed, a new block appears at a random on-screen
+     * position. When the active block overlaps the living player, it is collected:
+     * the player's coin counter increases by the block's random 3-7 bonus and the
+     * block is removed. After a block is collected (or otherwise dies) a new
+     * spawn delay is scheduled.
+     */
+    private void processLuckyBlock() {
+        long now = System.currentTimeMillis();
+
+        // No block on screen: spawn one when its timer is up
+        if (activeLuckyBlock == null) {
+            if (now >= nextLuckyBlockTime) {
+                int spawnX = LUCKY_BLOCK_MARGIN
+                        + rand.nextInt(Math.max(1, getWidth() - 2 * LUCKY_BLOCK_MARGIN));
+                int spawnY = LUCKY_BLOCK_MARGIN
+                        + rand.nextInt(Math.max(1, getHeight() - 2 * LUCKY_BLOCK_MARGIN));
+                activeLuckyBlock = new LuckyBlock(spawnX, spawnY);
+                pendingSprites.add(activeLuckyBlock);
+            }
+            return;
+        }
+
+        // A block is on screen: collect it when the player touches it, then
+        // schedule the next one. (Lucky blocks only leave play via collection.)
+        if (activeLuckyBlock.isAlive()
+                && player != null && player.isAlive()
+                && overlaps(activeLuckyBlock, player)) {
+            this.coinCount += activeLuckyBlock.getCoinValue();
+            activeLuckyBlock.kill();
+            activeLuckyBlock = null;
+            this.nextLuckyBlockTime = now + randomLuckyBlockDelay();
+        }
+    }
+
+    // Returns a random lucky block spawn delay between 10 and 30 seconds (ms)
+    private int randomLuckyBlockDelay() {
+        return LUCKY_BLOCK_MIN_DELAY_MS
+                + rand.nextInt(LUCKY_BLOCK_MAX_DELAY_MS - LUCKY_BLOCK_MIN_DELAY_MS + 1);
     }
 
     // Axis-aligned bounding-box overlap test between two sprites
