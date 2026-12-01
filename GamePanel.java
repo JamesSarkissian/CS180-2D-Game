@@ -43,6 +43,30 @@ class GamePanel extends JPanel {
     private static final int COIN_MARGIN = 20;
     private static final Color COIN_TEXT_COLOR = Color.WHITE;
 
+    // Workbench upgrade system. The workbench is a static sprite placed above
+    // the map center; standing near it lets the player press E to buy a
+    // permanent +5 damage buff. Each purchase raises the coin cost by 2.
+    private Workbench workbench;
+    private int upgradeCount;
+    private int upgradeCost;
+    // Permanent damage bonus added to each bullet from upgrades
+    private int damageBonus;
+    // Base damage of a player bullet before any upgrade bonus
+    private static final int BASE_BULLET_DAMAGE = 10;
+    private static final int DAMAGE_PER_UPGRADE = 5;
+    private static final int UPGRADE_COST_STEP = 2;
+    private static final int INITIAL_UPGRADE_COST = 5;
+    // Key code that triggers an upgrade when pressed near the workbench
+    private static final int UPGRADE_KEY = KeyEvent.VK_E;
+    // Whether the interact key was held last frame (for edge-triggered presses)
+    private boolean upgradeKeyWasDown;
+    // Timestamp (epoch ms) until which the "+5 damage" confirmation is shown
+    private long damageFlashUntil;
+    // Proximity (pixels) within which the upgrade prompt appears near the bench
+    private static final int WORKBENCH_PROMPT_RANGE = 110;
+    private static final Color PROMPT_TEXT_COLOR = Color.WHITE;
+    private static final Color DAMAGE_FLASH_COLOR = Color.GREEN;
+
     // Lucky block spawn scheduling: only one active at a time, reappearing every
     // 10-30 seconds. nextLuckyBlockTime is the System.currentTimeMillis() epoch at
     // which the next block may appear.
@@ -62,6 +86,14 @@ class GamePanel extends JPanel {
         this.rand = new Random();
         this.activeLuckyBlock = null;
         this.nextLuckyBlockTime = System.currentTimeMillis() + randomLuckyBlockDelay();
+        // Upgrade economy + workbench sprite (self-anchors above map center)
+        this.upgradeCount = 0;
+        this.upgradeCost = INITIAL_UPGRADE_COST;
+        this.damageBonus = 0;
+        this.upgradeKeyWasDown = false;
+        this.damageFlashUntil = 0;
+        this.workbench = new Workbench();
+        sprites.add(this.workbench);
         setFocusable(true);
         setBackground(color);
 
@@ -100,6 +132,8 @@ class GamePanel extends JPanel {
             pendingSprites.clear();
             // Schedule/collect the once-at-a-time lucky block power-up
             processLuckyBlock();
+            // Handle proximity prompt and E-key upgrades at the workbench
+            processWorkbench();
             // Resolve bullet/enemy collisions and prune dead sprites
             processCollisions();
             Iterator<Sprite> it = sprites.iterator();
@@ -137,7 +171,7 @@ class GamePanel extends JPanel {
                     }
                     if (overlaps(projectile, target)) {
                         ((Bullet) projectile).kill();
-                        target.damage(10);
+                        target.damage(BASE_BULLET_DAMAGE + damageBonus);
                         // A lethal hit drops a coin at the enemy's position
                         if (!target.isAlive()) {
                             spawnCoin(target.getX(), target.getY());
@@ -218,6 +252,45 @@ class GamePanel extends JPanel {
                 + rand.nextInt(LUCKY_BLOCK_MAX_DELAY_MS - LUCKY_BLOCK_MIN_DELAY_MS + 1);
     }
 
+    /*
+     * Handles the workbench upgrade interaction. When the living player is within
+     * WORKBENCH_PROMPT_RANGE pixels of the workbench's center, an upgrade prompt
+     * is shown (drawn in paintComponent). Pressing the interact key (E) while
+     * nearby and able to afford it spends the current cost, grants a permanent
+     * +5 damage buff, raises the next cost by 2, and briefly flashes a
+     * "+5 damage" confirmation. The key is edge-triggered so holding it buys only
+     * one upgrade per press.
+     */
+    private void processWorkbench() {
+        long now = System.currentTimeMillis();
+        boolean keyDown = pressedKeys.contains(UPGRADE_KEY);
+        boolean justPressed = keyDown && !upgradeKeyWasDown;
+        upgradeKeyWasDown = keyDown;
+
+        if (justPressed && nearWorkbench() && coinCount >= upgradeCost) {
+            this.coinCount -= upgradeCost;
+            this.upgradeCount++;
+            this.damageBonus += DAMAGE_PER_UPGRADE;
+            this.upgradeCost += UPGRADE_COST_STEP;
+            this.damageFlashUntil = now + 2000;
+        }
+    }
+
+    /*
+     * Reports whether the living player is within the prompt range of the
+     * workbench, measured center-to-center.
+     */
+    private boolean nearWorkbench() {
+        if (workbench == null || player == null || !player.isAlive()) {
+            return false;
+        }
+        double pcx = player.getX() + player.getHitWidth() / 2.0;
+        double pcy = player.getY() + player.getHitHeight() / 2.0;
+        double wcx = workbench.getX() + workbench.getHitWidth() / 2.0;
+        double wcy = workbench.getY() + workbench.getHitHeight() / 2.0;
+        return Math.hypot(pcx - wcx, pcy - wcy) <= WORKBENCH_PROMPT_RANGE;
+    }
+
     // Axis-aligned bounding-box overlap test between two sprites
     private boolean overlaps(Sprite a, Sprite b) {
         return a.getX() < b.getX() + b.getHitWidth()
@@ -267,6 +340,45 @@ class GamePanel extends JPanel {
         drawHealthBar(g);
         // Draw the coin counter HUD on top of everything
         drawCoinCounter(g);
+        // Draw the workbench upgrade prompt when standing near the bench
+        drawUpgradePrompt(g);
+        // Draw the transient "+5 damage" confirmation after an upgrade
+        drawDamageFlash(g);
+    }
+
+    /*
+     * Draws the upgrade prompt "[E] - Upgrade - N coins" centered above the
+     * workbench while the player is within range. N is the current cost.
+     */
+    private void drawUpgradePrompt(Graphics g) {
+        if (!nearWorkbench()) {
+            return;
+        }
+        g.setColor(PROMPT_TEXT_COLOR);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 16f));
+        String label = "[E] - Upgrade - " + upgradeCost + " coins";
+        FontMetrics fm = g.getFontMetrics();
+        int cx = (int) (workbench.getX() + workbench.getHitWidth() / 2.0);
+        int textX = cx - fm.stringWidth(label) / 2;
+        int textY = (int) workbench.getY() - 10;
+        g.drawString(label, textX, textY);
+    }
+
+    /*
+     * Draws "+5 damage" centered on the screen for a short window after each
+     * upgrade purchase. Only shown while its 2-second display timer is active.
+     */
+    private void drawDamageFlash(Graphics g) {
+        if (System.currentTimeMillis() >= damageFlashUntil) {
+            return;
+        }
+        g.setColor(DAMAGE_FLASH_COLOR);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 28f));
+        String label = "+5 damage";
+        FontMetrics fm = g.getFontMetrics();
+        int textX = (getWidth() - fm.stringWidth(label)) / 2;
+        int textY = getHeight() / 2;
+        g.drawString(label, textX, textY);
     }
 
     /*
