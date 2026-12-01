@@ -26,10 +26,14 @@ class PixelSprite implements Sprite {
     private static final int SPEED = 3;
     // Rendered size as a fraction of the source image (1/3 as big)
     private static final double SCALE = 1.0 / 3.5;
+    // Maximum health the sprite can have
+    private static final int MAX_HEALTH = 100;
     // The direction the sprite is currently facing
     private Facing facing = Facing.RIGHT;
     // Image to be rendered
     private BufferedImage image;
+    // Current health, starts full; health does not replenish for now
+    private int health = MAX_HEALTH;
 
     /*
      * PixelSprite constructor - takes an image filename, reads the image file and stores it.
@@ -165,6 +169,33 @@ class PixelSprite implements Sprite {
     // Rendered height of the sprite, scaled by SCALE
     private int scaledHeight() {
         return Math.max(1, (int) Math.round(image.getHeight() * SCALE));
+    }
+
+    // Maximum health value for this sprite
+    @Override
+    public int getMaxHealth() {
+        return MAX_HEALTH;
+    }
+
+    // Current health value for this sprite
+    @Override
+    public int getHealth() {
+        return this.health;
+    }
+
+    /*
+     * Applies damage to the sprite by reducing its current health. The amount is
+     * clamped so health never drops below 0. There is no replenishment for now.
+     */
+    @Override
+    public void damage(int amount) {
+        if (amount < 0) {
+            return;
+        }
+        this.health -= amount;
+        if (this.health < 0) {
+            this.health = 0;
+        }
     }
 
     // Collision hit box uses the rendered (scaled) image size

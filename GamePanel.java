@@ -26,6 +26,14 @@ class GamePanel extends JPanel {
     // The player sprite (the one driven by WASD input), if any
     private Sprite player;
 
+    // Health bar geometry (bottom-left corner) and colors
+    private static final int BAR_WIDTH = 200;
+    private static final int BAR_HEIGHT = 20;
+    private static final int BAR_MARGIN = 20;
+    private static final Color BAR_FILL_COLOR = Color.GREEN;
+    private static final Color BAR_BORDER_COLOR = Color.BLACK;
+    private static final Color BAR_TEXT_COLOR = Color.WHITE;
+
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
         pressedKeys = new HashSet<>();
@@ -115,6 +123,18 @@ class GamePanel extends JPanel {
         return this.player;
     }
 
+    /*
+     * Applies damage to the player, reducing their health shown on the health bar.
+     * This does not replenish for now. No-op when there is no player set.
+     *
+     * @param amount the positive amount of damage to deal to the player
+     */
+    public void damagePlayer(int amount) {
+        if (player != null) {
+            player.damage(amount);
+        }
+    }
+
     // Method to add sprites to the game panel
     public void addSprite(Sprite s) {
         this.sprites.add(s);
@@ -128,6 +148,43 @@ class GamePanel extends JPanel {
         for (Sprite s : sprites) {
             s.draw((Graphics2D) g, s.getX(), s.getY(), getWidth(), getHeight());
         }
+        // Draw the player's health bar on top of the sprites
+        drawHealthBar(g);
+    }
+
+    /*
+     * Draws the player's health bar in the bottom-left corner: a green filled bar
+     * (proportional to current/max health) with a black border, and a
+     * "current/max" text label just above it. Only drawn when a player is set.
+     */
+    private void drawHealthBar(Graphics g) {
+        if (player == null || player.getMaxHealth() <= 0) {
+            return;
+        }
+        int health = Math.max(0, player.getHealth());
+        int maxHealth = player.getMaxHealth();
+
+        // Anchor the bar to the bottom-left, inset by the margin
+        int barX = BAR_MARGIN;
+        int barY = getHeight() - BAR_MARGIN - BAR_HEIGHT;
+
+        // Filled portion scales with the current health ratio
+        int filledWidth = (int) Math.round((BAR_WIDTH * (health / (double) maxHealth)));
+
+        // Green fill, then a black outline around the full bar area
+        g.setColor(BAR_FILL_COLOR);
+        g.fillRect(barX, barY, filledWidth, BAR_HEIGHT);
+        g.setColor(BAR_BORDER_COLOR);
+        g.drawRect(barX, barY, BAR_WIDTH, BAR_HEIGHT);
+
+        // "current/max" label centered above the bar
+        g.setColor(BAR_TEXT_COLOR);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 14f));
+        String label = health + "/" + maxHealth;
+        FontMetrics fm = g.getFontMetrics();
+        int textX = barX + (BAR_WIDTH - fm.stringWidth(label)) / 2;
+        int textY = barY - 4;
+        g.drawString(label, textX, textY);
     }
 
 }

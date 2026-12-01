@@ -57,6 +57,38 @@ public interface Sprite {
     }
 
     /**
+     * The sprite's maximum health. Defaults to 0 so non-combat sprites (bullets,
+     * decorative objects) report no health pool. The player and enemies override
+     * this to a positive value.
+     *
+     * @return the maximum health value
+     */
+    default int getMaxHealth() {
+        return 0;
+    }
+
+    /**
+     * The sprite's current health. Defaults to the maximum so a sprite starts
+     * fully healthy unless it overrides the value.
+     *
+     * @return the current health value
+     */
+    default int getHealth() {
+        return getMaxHealth();
+    }
+
+    /**
+     * Applies damage to the sprite, reducing its current health. The default
+     * implementation does nothing, so only sprites that track health (such as the
+     * player and enemies) override it.
+     *
+     * @param amount the positive amount of damage to apply
+     */
+    default void damage(int amount) {
+        // No-op by default for sprites without health
+    }
+
+    /**
      * Width of the sprite's collision hit box in pixels. Defaults to 0 so that
      * sprites without a defined size simply do not register collisions until they
      * override it.

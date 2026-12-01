@@ -47,3 +47,5 @@ Result: Accepted, Created a new Bullet class and mouse listener that creates a B
 Rejected: The model went on to try and update decisions.md to add an entry, I rejected that and filled it in myself.
 
 ### Entry 4
+Prompt: Give the player a 100 health bar at the bottom left corner of the screen, it will not replenish for now, but in the future we will add it. Just a simple green bar at the bottom left corner, above the bar, have it say "currenthealth/100" add a function to damage the player as well which updates the health.
+Result: 
