@@ -21,6 +21,8 @@ import java.util.Set;
 class GamePanel extends JPanel {
     // A list that contains the sprites to be animated
     private final ArrayList<Sprite> sprites;
+    // Buffer for sprites added during update/collision phases to avoid ConcurrentModificationException
+    private final ArrayList<Sprite> pendingSprites;
     // The set of key codes currently being held down
     private final Set<Integer> pressedKeys;
     // The player sprite (the one driven by WASD input), if any
@@ -36,6 +38,7 @@ class GamePanel extends JPanel {
 
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
+        pendingSprites = new ArrayList<>();
         pressedKeys = new HashSet<>();
         setFocusable(true);
         setBackground(color);
@@ -70,6 +73,9 @@ class GamePanel extends JPanel {
             for (Sprite s : sprites) {
                 s.update(pressedKeys, getWidth(), getHeight());
             }
+            // Flush any sprites added during the update phase (e.g. wizard fireballs)
+            sprites.addAll(pendingSprites);
+            pendingSprites.clear();
             // Resolve bullet/enemy collisions and prune dead sprites
             processCollisions();
             Iterator<Sprite> it = sprites.iterator();
@@ -83,23 +89,35 @@ class GamePanel extends JPanel {
     }
 
     /*
-     * For every living bullet, check overlap with each enemy sprite. On a hit the
-     * bullet is killed and the enemy is flagged as hit (the enemy's own damage
-     * handling is added in a later step). This is a lightweight AABB check that
-     * keeps the shooting mechanic self-contained for now.
+     * Resolves all projectile collisions each frame:
+     * - Player bullets damage enemies on contact.
+     * - Enemy fireballs damage the player on contact.
      */
     private void processCollisions() {
-        for (Sprite bullet : sprites) {
-            if (!(bullet instanceof Bullet) || !bullet.isAlive()) {
+        for (Sprite projectile : sprites) {
+            if (!projectile.isAlive()) {
                 continue;
             }
-            for (Sprite target : sprites) {
-                if (!target.isEnemy() || !target.isAlive()) {
-                    continue;
+
+            // Player bullets hitting enemies
+            if (projectile instanceof Bullet) {
+                for (Sprite target : sprites) {
+                    if (!target.isEnemy() || !target.isAlive()) {
+                        continue;
+                    }
+                    if (overlaps(projectile, target)) {
+                        ((Bullet) projectile).kill();
+                        target.damage(10);
+                        break;
+                    }
                 }
-                if (overlaps(bullet, target)) {
-                    ((Bullet) bullet).kill();
-                    break;
+            }
+
+            // Enemy fireballs hitting the player
+            if (projectile instanceof Fireball && player != null && player.isAlive()) {
+                if (overlaps(projectile, player)) {
+                    ((Fireball) projectile).kill();
+                    player.damage(((Fireball) projectile).getDamage());
                 }
             }
         }
@@ -135,9 +153,11 @@ class GamePanel extends JPanel {
         }
     }
 
-    // Method to add sprites to the game panel
+    // Method to add sprites to the game panel. Buffers into pendingSprites so it
+    // is safe to call during the update/collision phases (e.g. a wizard firing a
+    // fireball) without mutating the sprites list while it is being iterated.
     public void addSprite(Sprite s) {
-        this.sprites.add(s);
+        this.pendingSprites.add(s);
     }
 
     // Method that loops through all sprites and draws them every time repaint is called by the timer

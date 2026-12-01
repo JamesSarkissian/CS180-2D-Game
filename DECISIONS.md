@@ -48,4 +48,13 @@ Rejected: The model went on to try and update decisions.md to add an entry, I re
 
 ### Entry 4
 Prompt: Give the player a 100 health bar at the bottom left corner of the screen, it will not replenish for now, but in the future we will add it. Just a simple green bar at the bottom left corner, above the bar, have it say "currenthealth/100" add a function to damage the player as well which updates the health.
-Result: 
+Result: Accepted, created the health bar hud using J elements, added a takeDamage function that also damages the player and lowerrs their health bar.
+
+### Entry 5
+Prompt: Create an enemy class, there will be two enemies, so draft it as best as you believe.
+
+Zombies - Spawn around the outskirts of the map, slowly walk towards the player, when within 50 pixels, have them attack the player, dealing 10 damage. with a 1 second cooldown. they have 50 health, with a green health bar above their head
+
+Wizards - spawn around the outskirts of the map, slwoly walk towards the player but stop around 200 pixels away, and shoot fireballs at the player like a bigger bullet, that if its the plaeyr does 20 damage, 3 second cooldown. they have 40 health, with also a green healthbar above their head
+
+Result: Accepted, created an Enemy base class with shared logic for movement, health bar, and cooldown based attacks. Then added zombie and wizard subclasses overriding attack for their specific attacks. Then created a fireball class for the witches fireballs.
