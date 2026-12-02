@@ -18,7 +18,12 @@ This changes the way you play, as you can pick up and play at any time. The game
 
 
 
-
+Tour
+Two kinds of opponents - Normal zombies and wizards spawn on every wave.
+Three kinds of things in the world - Coins drop from zombies, lucky blocks spawn every 10-30 seconds, a workbench to upgrade your gun.
+Three stages - Waves are procedurally generated, never ending.
+Animation - The player has changign sprite directions, the zombies have walking animations, the wizards have walking animations as well.
+Twist - Saving and Loading player data, infinite waves.
 
 Sprites:
 Wizard: https://thereaper1734.itch.io/free-pixel-art-animated-wizards-pack
@@ -82,4 +87,6 @@ Result: Accepted, the game now runs indefinitely, ending when the player dies to
 
 ### Entry 8 Saving and Loading data
 Prompt: I want to add a saving and loading data feature. After you kill the last zombie in wave, a screen will popup saying Wave x complete! and below it will be two buttons, Continue, or save and exit. Save and exit will save your current wave, upgrades, and health to a simple CSV file. and exit the program. Upon launching the program, beofre running the game, there will be a start screen, that if you have CSV data it will say Contineu from save, if no save, it will say Start game. it will also say what wave you are on, what your health is out of 100, and how much damage you do. if you have a save. simple printwriter/bufferedwriter to add lines and read from the file
+
 Result: Accepted, game data now saves and loads in. However, I had to do follow up prompts to save coins as well as delete saves when the player dies.
+
