@@ -37,3 +37,6 @@ public static boolean delete() {
 My recovery technique was targeted follow-up prompting: identify each missing behavior and ask for a correction to the existing feature. To verify the final result for this reflection, I compiled the project and ran the three existing saving, loading, and round-trip JUnit tests in a temporary directory. All three passed. The saving test checks that `SaveData.save(7, 3, 42, 19)` produces exactly `7,3,42,19`; the loading test checks all four fields, including 30 coins; and the round-trip test checks that every saved value survives reloading. I also inspected the deletion call in the death handler. These tests verify persistence, but they do not directly prove that dying removes an existing save during gameplay.
 
 Next time, I would list every value that must survive a restart, including unspent coins, instead of assuming the model would infer the complete game state. I would also specify when to save and delete data better. I learned that being specific is the best thing you can do to be more accurate with an agent.
+
+One more thing, I forgot to timestamp milestones in EdDiscussions, please check out the github commit history instead https://github.com/JamesSarkissian/CS180-2D-Game
+Sorry.
